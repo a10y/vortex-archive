@@ -1,0 +1,23 @@
+[package]
+name = "vortex-archive"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+anyhow = "1.0.105"
+clap = { version = "4.6.10", features = ["derive"] }
+futures = "0.3.34"
+libc = "0.2.191"
+tokio = { version = "1.54.2", features = ["rt-multi-thread", "fs", "macros", "sync"] }
+vortex = { version = "0.97.0", features = ["tokio", "zstd"] }
+walkdir = "3.1.1"
+
+[dev-dependencies]
+tempfile = "3.27.0"
+
+[[bin]]
+name = "var"
+path = "src/main.rs"
+
+[profile.release]
+debug = 1
