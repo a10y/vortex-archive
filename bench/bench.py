@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Benchmark `var` against `tar` + gzip on one directory tree.
+"""Benchmark `var` against `tar` (uncompressed) and `tar` + gzip on one directory tree.
 
     bench/bench.py DATASET_DIR [--name NAME] [--runs N] [--select-runs N] [--json OUT]
 
@@ -110,6 +110,11 @@ def main():
     work = Path(tempfile.mkdtemp(prefix="var-bench-", dir=parent))
     try:
         tools = {
+            "tar": {
+                "archive": work / "a.tar",
+                "create": ["tar", "-cf", str(work / "a.tar"), base],
+                "extract": ["tar", "-xf", str(work / "a.tar")],
+            },
             "tar.gz": {
                 "archive": work / "a.tar.gz",
                 "create": ["tar", "-czf", str(work / "a.tar.gz"), base],
@@ -177,7 +182,8 @@ def main():
 
 
 def render(report):
-    tar, var = report["results"]["tar.gz"], report["results"]["var"]
+    results = report["results"]
+    tar, gz, var = results["tar"], results["tar.gz"], results["var"]
     mb = report["bytes"] / 1e6
 
     def speed(r):
@@ -186,33 +192,36 @@ def render(report):
     def ms(r):
         return f"{r['wall'] * 1e3:.1f} ms"
 
-    def ratio(a, b):
-        return f"{a / b:.1f}x"
+    def faster(base, r):
+        ratio = base["wall"] / r["wall"]
+        return f"{ratio:.1f}x faster" if ratio >= 1 else f"{1 / ratio:.1f}x slower"
+
+    def size(r):
+        return f"{r['size'] / 1e6:.1f} MB ({report['bytes'] / r['size']:.2f}x)"
+
+    def smaller(base, r):
+        return f"{(1 - r['size'] / base['size']) * 100:.0f}% smaller"
+
+    def row(label, fmt, compare, pick):
+        t, g, v = pick(tar), pick(gz), pick(var)
+        return label, fmt(t), fmt(g), fmt(v), compare(t, v), compare(g, v)
 
     rows = [
-        ("Compression", speed(tar["create"]), speed(var["create"]),
-         ratio(tar["create"]["wall"], var["create"]["wall"]) + " faster"),
-        ("Full decompression", speed(tar["extract"]), speed(var["extract"]),
-         ratio(tar["extract"]["wall"], var["extract"]["wall"]) + " faster"),
+        row("Compression", speed, faster, lambda r: r["create"]),
+        row("Full decompression", speed, faster, lambda r: r["extract"]),
     ]
     for position in ("first", "middle", "last"):
-        t, v = tar["select"][position], var["select"][position]
-        rows.append((f"Extract one file ({position})", ms(t), ms(v),
-                     ratio(t["wall"], v["wall"]) + " faster"))
-    rows.append((
-        "File size",
-        f"{tar['size'] / 1e6:.1f} MB ({report['bytes'] / tar['size']:.2f}x)",
-        f"{var['size'] / 1e6:.1f} MB ({report['bytes'] / var['size']:.2f}x)",
-        f"{(1 - var['size'] / tar['size']) * 100:+.0f}% smaller".replace("+", ""),
-    ))
+        rows.append(row(f"Extract one file ({position})", ms, faster,
+                        lambda r: r["select"][position]))
+    rows.append(row("File size", size, smaller, lambda r: r))
 
     lines = [
         f"### {report['name']}: {report['files']:,} files, {mb:,.0f} MB",
         "",
-        "| | tar + gzip | var | var vs tar |",
-        "|---|---|---|---|",
+        "| | tar | tar + gzip | var | var vs tar | var vs tar + gzip |",
+        "|---|---|---|---|---|---|",
     ]
-    lines += [f"| {a} | {b} | {c} | {d} |" for a, b, c, d in rows]
+    lines += ["| " + " | ".join(r) + " |" for r in rows]
     return "\n".join(lines) + "\n"
 
 
